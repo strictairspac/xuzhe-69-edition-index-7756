@@ -2,11 +2,14 @@ import { fields, seedRecords } from '../domain/records'
 import { controls } from '../domain/controls'
 import { readState, writeState } from './storage'
 import { evaluate } from '../domain/analysis'
+import { buildPlan, COLUMN_COUNT, defaultParameters, selectedItems } from '../domain/layout'
 import { validateFields } from './validation'
-import type { Item, Parameters, Role, Snapshot, State } from './types'
+import type { Item, LayoutMode, LayoutRow, Parameters, Role, Snapshot, State } from './types'
+
+const initial = (): State => ({ items: structuredClone(seedRecords), runs: [], handoffs: [], role: 'operator', seals: [], layoutMode: 'max' })
 
 export function createWorkspace() {
-  let current: State = readState() ?? { items: structuredClone(seedRecords), runs: [], handoffs: [], role: 'operator' }
+  let current: State = readState() ?? initial()
   const observers = new Set<() => void>()
 
   function commit(next: State) {
@@ -51,12 +54,43 @@ export function createWorkspace() {
           scenario,
           parameters: { ...parameters },
           inputs: items.map(item => item.name + ' · ' + item.id),
+          inputIds: items.map(item => item.id),
           result: evaluate(items, parameters),
         }
         return commit({ ...current, runs: [run, ...current.runs] })
       } catch {
         return '演算未完成，请检查当前输入和参数。'
       }
+    },
+    layoutMode(mode: LayoutMode) {
+      if (current.role === 'reader') return '访客仅可查看已有结论。'
+      return commit({ ...current, layoutMode: mode })
+    },
+    /** 凭回执封栏。同一回执重试只返回既有栏，不重复占栏。 */
+    sealColumn(receipt: string) {
+      if (current.role === 'reader') return '访客仅可查看已有结论。'
+      const trimmed = receipt.trim()
+      if (!trimmed) return '请填写封栏回执。'
+      const seals = current.seals ?? []
+      const existing = seals.find(seal => seal.receipt === trimmed)
+      if (existing) return ''
+      if (seals.length >= COLUMN_COUNT) return '今晚两栏都已封栏，余下词头留待下一期。'
+      const run = current.runs[0]
+      const items = selectedItems(current)
+      const plan = buildPlan(items, seals, current.layoutMode ?? 'whole', run?.parameters ?? defaultParameters)
+      const column = plan.columns.find(row => !row.sealed)
+      if (!column || !column.rows.length) return '当前没有可封栏的排栏结果。'
+      const rows: LayoutRow[] = column.rows.map(row => row.kind === 'headword'
+        ? { kind: 'headword', id: row.id, name: row.name, group: row.group, edition: row.edition, page: row.page }
+        : { kind: 'group', group: row.group })
+      const seal = { column: column.index, receipt: trimmed, at: new Date().toISOString(), rows }
+      return commit({ ...current, seals: [...seals, seal] })
+    },
+    /** 仅用于本机演示：撤回封栏，回到重新排栏的状态。 */
+    resetSeals() {
+      if (current.role === 'reader') return '访客仅可查看已有结论。'
+      if (!(current.seals ?? []).length) return ''
+      return commit({ ...current, seals: [] })
     },
     sign(runId: string, note: string) {
       if (current.role !== 'reviewer') return '请切换到复核员后签发。'

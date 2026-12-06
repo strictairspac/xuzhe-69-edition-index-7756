@@ -14,6 +14,11 @@ export type Result = { headline: string; summary: string; metrics: Metric[]; fin
 export type Parameters = Record<string, InputValue>
 
 export type Role = 'operator' | 'reviewer' | 'reader'
-export type Snapshot = { id: string; at: string; scenario: string; parameters: Parameters; inputs: string[]; result: Result }
+export type Snapshot = { id: string; at: string; scenario: string; parameters: Parameters; inputs: string[]; inputIds?: string[]; result: Result }
 export type Handoff = { runId: string; at: string; note: string }
-export type State = { items: Item[]; runs: Snapshot[]; handoffs: Handoff[]; role: Role }
+export type LayoutMode = 'max' | 'whole'
+export type LayoutRow =
+  | { kind: 'headword'; id: string; name: string; group: string; edition?: string; page?: number }
+  | { kind: 'group'; group: string }
+export type Seal = { column: number; receipt: string; at: string; rows: LayoutRow[] }
+export type State = { items: Item[]; runs: Snapshot[]; handoffs: Handoff[]; role: Role; seals: Seal[]; layoutMode: LayoutMode }
